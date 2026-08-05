@@ -1,0 +1,88 @@
+networks:
+  default:
+  internal:
+    internal: true
+
+volumes:
+  ctfd_logs:
+  ctfd_uploads:
+  mysql_data:
+  redis_data:
+
+services:
+  # ─────────────────────────────────────────────
+  # CTFd — platform hosting kompetisi CTF (challenge, scoreboard, tim)
+  # ─────────────────────────────────────────────
+  ctfd:
+    image: ctfd/ctfd:latest
+    container_name: ctfd
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - UPLOAD_FOLDER=/var/uploads
+      - DATABASE_URL=mysql+pymysql://ctfd:${DB_PASSWORD}@db/ctfd
+      - REDIS_URL=redis://cache:6379
+      - WORKERS=1
+      - LOG_FOLDER=/var/log/CTFd
+      - ACCESS_LOG=-
+      - ERROR_LOG=-
+      - SECRET_KEY=${SECRET_KEY}
+      - REVERSE_PROXY=true
+    volumes:
+      - ctfd_logs:/var/log/CTFd
+      - ctfd_uploads:/var/uploads
+    depends_on:
+      db:
+        condition: service_started
+      cache:
+        condition: service_started
+    networks:
+      - default
+      - internal
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ─────────────────────────────────────────────
+  # Database — MariaDB
+  # ─────────────────────────────────────────────
+  db:
+    image: mariadb:10.11
+    container_name: ctfd-db
+    restart: unless-stopped
+    environment:
+      - MARIADB_ROOT_PASSWORD=${DB_ROOT_PASSWORD}
+      - MARIADB_USER=ctfd
+      - MARIADB_PASSWORD=${DB_PASSWORD}
+      - MARIADB_DATABASE=ctfd
+      - MARIADB_AUTO_UPGRADE=1
+    volumes:
+      - mysql_data:/var/lib/mysql
+    command: [mysqld, --character-set-server=utf8mb4, --collation-server=utf8mb4_unicode_ci, --wait_timeout=28800, --log-warnings=0]
+    networks:
+      - internal
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ─────────────────────────────────────────────
+  # Cache — Redis (session, rate limiting)
+  # ─────────────────────────────────────────────
+  cache:
+    image: redis:4
+    container_name: ctfd-cache
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    networks:
+      - internal
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
